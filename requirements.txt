@@ -1,0 +1,4 @@
+# feishu-task-agent 仅依赖 Python 3.9+ 标准库。
+# 本机需另行安装并登录 lark-cli（飞书连接器提供）。
+# 如需完整 YAML 支持，可选安装（非必需，内置 miniyaml 已覆盖计划文件语法）：
+# pyyaml>=6.0

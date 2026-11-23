@@ -1,0 +1,38 @@
+{
+  "_说明": "推送场景收件人配置。由 fta panel 网页面板编辑。targets 为 [{type:user|chat,id,name}]。mode=fixed 发给 targets；mode=assignee 按任务负责人动态发送（忽略 targets）。请替换为你自己的 open_id / chat_id / 名称。",
+  "daily": {
+    "name": "每日日报",
+    "schedule": "工作日 18:30",
+    "mode": "fixed",
+    "targets": [
+      { "type": "user", "id": "ou_USER_ID_1", "name": "成员甲" },
+      { "type": "chat", "id": "oc_CHAT_ID_1", "name": "示例沟通群" }
+    ]
+  },
+  "weekly": {
+    "name": "每周周报",
+    "schedule": "周五 18:30",
+    "mode": "fixed",
+    "targets": [
+      { "type": "user", "id": "ou_USER_ID_2", "name": "成员乙" }
+    ]
+  },
+  "morning": {
+    "name": "早间开工单",
+    "schedule": "工作日 09:00",
+    "mode": "assignee",
+    "targets": []
+  },
+  "overdue": {
+    "name": "逾期升级 D+N",
+    "schedule": "工作日 09:00",
+    "mode": "assignee",
+    "targets": []
+  },
+  "due_next": {
+    "name": "截止次日提醒 D+1",
+    "schedule": "工作日 09:00",
+    "mode": "assignee",
+    "targets": []
+  }
+}

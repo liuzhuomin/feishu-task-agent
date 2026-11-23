@@ -1,0 +1,25 @@
+# 真实配置（含个人标识，禁止提交）
+config/settings.yaml
+config/recipients.json
+config/plan.yaml
+
+# 运行产物
+work/
+out/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 本地测试
+tests/_local_*

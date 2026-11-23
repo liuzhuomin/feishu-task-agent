@@ -1,0 +1,68 @@
+# ============================================================
+# feishu-task-agent 全局配置模板
+# 复制为 settings.yaml 后填写你自己的值。所有 *_ID / NAME / TOKEN
+# 均为占位符，请勿把真实凭据提交到版本库。
+# ============================================================
+
+feishu:
+  # lark-cli 可执行文件路径。Windows 建议指向 .exe（长中文卡片必须直连 exe）。
+  cli: "/path/to/lark-cli"
+  # 默认调用身份：user 或 bot
+  identity: "user"
+  # 自测收件人 open_id（--to-me 参数使用）
+  self_open_id: "ou_SELF_TEST_ID"
+
+  # 任务清单：可用名称（模糊匹配）或 guid；两者都填时 guid 优先
+  tasklist:
+    name: "MY_TASKLIST_NAME"
+    guid: ""
+    # 顶层任务中，summary 以下列任一前缀开头的视为「版本模块」。
+    # 用你自己的版本标记替换，例如 ["【迭代】", "v2-"]。
+    module_prefixes: ["①", "②", "③", "④", "⑤"]
+
+  # 多维表格（用于同步表与卡片查看按钮；不需要可留空）
+  base:
+    token: "BASE_TOKEN_HERE"
+    domain: "https://your-tenant.feishu.cn"
+    tables:
+      sync_daily: ""
+      sync_weekly: ""
+    views:
+      daily: ""
+      weekly: ""
+
+  # 自定义字段名（按你清单里的实际字段名调整）
+  custom_fields:
+    archive: "归档"
+    version: "版本号"
+    feature: "功能模块"
+    progress: "进度"
+    priority: "优先级"
+    term: "终端"
+
+# 项目默认元数据（plan 未覆盖时使用）
+project:
+  archive: "ARCHIVE_OPTION_NAME"
+  version: "VERSION_OPTION_NAME"
+  feature: "FEATURE_OPTION_NAME"
+  progress: "PROGRESS_OPTION_NAME"
+  priority: "P0"
+  term: "BCP"
+  # PRD 来源：飞书文档链接或本地 md 路径
+  prd: "examples/sample_prd.md"
+  # 负责人姓名 -> open_id 映射（可只在此处集中维护）
+  users:
+    "OWNER_A": "ou_OWNER_A_ID"
+    "OWNER_B": "ou_OWNER_B_ID"
+
+# 推送时间与工作时段
+schedule:
+  workdays: [1, 2, 3, 4, 5]     # 周一=1 ... 周五=5
+  morning: "09:00"
+  evening: "18:30"
+
+# 卡片体积与降级
+cards:
+  max_bytes: 28672             # 28KB，留 2KB 余量（飞书硬上限 30KB）
+  per_group_limit: 10          # 单个分类最多列出条数
+  total_lines_limit: 40        # 单卡最多列出的任务行总数

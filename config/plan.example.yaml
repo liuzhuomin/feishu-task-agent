@@ -1,0 +1,55 @@
+# 迭代计划模板。字段名与 semantics 见 docs/CONFIG_REFERENCE.md。
+# 所有名称与人员均为示例占位符，请替换为你自己的内容。
+
+project:
+  tasklist: "MY_TASKLIST_NAME"
+  archive: "ARCHIVE_OPTION_NAME"
+  version: "VERSION_OPTION_NAME"
+  feature: "FEATURE_OPTION_NAME"
+  progress: "PROGRESS_OPTION_NAME"
+  prd: "examples/sample_prd.md"
+  release_start: "2026-01-05"
+  release_buffer: "2026-01-12"
+  title: "示例项目 · 示例版本迭代任务清单"
+  # users:
+  #   "OWNER_A": "ou_OWNER_A_ID"
+
+modules:
+  - name: "产品需求"
+    section: ""
+    owner: ["OWNER_A"]
+    start: "2026-01-05"
+    due: "2026-01-08"
+    pri: "P0"
+    term: "BCP"
+    desc: |
+      模块说明：负责需求澄清与范围确认。
+    tasks:
+      - summary: "【产品】需求澄清与验收标准"
+        owner: "OWNER_A"
+        start: "2026-01-05"
+        due: "2026-01-06"
+        pri: "P0"
+        term: "BCP"
+        prd: ["示例章节 › 需求概述"]
+        desc: |
+          产出：验收标准文档。
+          要点：覆盖主流程与异常流程。
+
+  - name: "研发实现"
+    section: ""
+    owner: ["OWNER_B"]
+    start: "2026-01-07"
+    due: "2026-01-10"
+    pri: "P0"
+    term: "BCP"
+    desc: "模块说明：核心功能开发。"
+    tasks:
+      - summary: "【后端】核心接口开发"
+        owner: "OWNER_B"
+        start: "2026-01-07"
+        due: "2026-01-09"
+        pri: "P0"
+        term: "B"
+        prd: ["示例章节 › 技术方案"]
+        desc: "实现核心接口并通过自测。"

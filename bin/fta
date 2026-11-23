@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# fta 启动器：直接运行 cli.py（cli.py 内部已把 src/fta 加入 sys.path）
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CLI_WIN="$(cygpath -w "$ROOT/src/fta/cli.py" 2>/dev/null || echo "$ROOT/src/fta/cli.py")"
+exec python "$CLI_WIN" "$@"
