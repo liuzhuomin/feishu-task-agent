@@ -19,11 +19,14 @@
 | `project.archive` / `version` / `feature` / `progress` | str | 计划未覆盖时的默认选项值，必须是字段里已存在的选项 |
 | `project.priority` / `term` | str | 默认优先级与终端 |
 | `project.users` | map | 负责人姓名 → open_id |
-| `schedule.workdays` | list[int] | 工作日，周一=1 … 周日=7 |
+| `schedule.workdays` | list[int] | 工作日参考值，周一=1 … 周日=7（实际判定见下项） |
+| `schedule.skip_holidays` | bool | 是否按法定工作日运行，默认 `true`。判定走 `src/fta/calendar_cn.json`（周末 + 法定节假日 + 调休补班），置 `false` 则退回「只看周一到周五」 |
 | `schedule.morning` / `evening` | str | 推送时间锚点（供定时任务参考） |
 | `cards.max_bytes` | int | 卡片体积安全线，默认 28672（飞书硬上限 30720） |
 | `cards.per_group_limit` | int | 单分类最多列出条数 |
 | `cards.total_lines_limit` | int | 单卡任务行总数上限 |
+
+节假日数据不在 settings 里，而是独立文件 `src/fta/calendar_cn.json`：每年国务院公布下一年安排后，往里追加一个年份即可，无需改代码。未收录年份会自动降级为「只跳周六日」并在 stderr 告警，不会报错中断。
 
 ## config/recipients.json
 
@@ -40,6 +43,12 @@
   }
 }
 ```
+
+支持的场景：`daily` / `weekly`（固定收件人，`mode=fixed`）、`morning` / `overdue` / `due_next` / `focus`（按任务负责人，`mode=assignee`）。
+
+- `mode=fixed` 时必须给出非空 `targets`，否则脚本报错拒绝发送。
+- `mode=assignee` 忽略 `targets`，按任务的负责人逐个发送，且每张卡片只包含该负责人自己的任务。
+- `focus` 场景固定 @ 任务负责人，读配置只为在面板上可见，改 `targets` 不生效。
 
 | 字段 | 说明 |
 |---|---|
