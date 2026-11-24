@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cards  # noqa: E402
 import classify  # noqa: E402
 import config  # noqa: E402
+import focus  # noqa: E402
 import lark_client as L  # noqa: E402
 import miniyaml  # noqa: E402
 import notify  # noqa: E402
@@ -21,6 +22,7 @@ import push  # noqa: E402
 import reminders  # noqa: E402
 import sync  # noqa: E402
 import tasks as T  # noqa: E402
+import workcal  # noqa: E402
 
 
 def _doctor(_a):
@@ -85,15 +87,21 @@ def _push(a):
         print("未知场景：%s" % scene)
         return 1
     today = datetime.date.today()
-    # 非工作日不推送（dry 除外）
-    if not a.dry and not notify.is_workday(today):
-        print("今天非工作日，跳过推送")
+    # 非工作日不推送（dry / --force 除外）
+    if not a.dry and not getattr(a, "force", False) and not notify.is_workday(today):
+        print("今天非工作日（%s），跳过推送" % workcal.describe(today))
+        return 0
+    # 周报只在「本周最后一个会跑的工作日」发：周五放假会自动提前到周四/周三
+    if (scene == "weekly" and not a.dry and not getattr(a, "force", False)
+            and not notify.is_last_run_workday_of_week(today)):
+        last = workcal.last_run_workday_of_week(today)
+        print("今天不是本周最后一个工作日（本周最后为 %s），跳过周报" % last)
         return 0
     # 需要同步表的场景先同步（dry 不写表）
     sink = push.SCENE_SYNC.get(scene)
     if sink:
         r = sync.write_table(sink, T.load_leaves(), today, dry=a.dry)
-        print("同步表：%s %s" % (sink, r["rows"]))
+        print("同步表：%s %s 行" % (sink, r["rows"]))
     ck, summary, size = push.BUILDERS[scene](today)
     print("摘要：%s" % summary)
     print("卡片：%d B" % size)
@@ -101,18 +109,90 @@ def _push(a):
         md = [e["content"] for e in ck["body"]["elements"] if e.get("tag") == "markdown"][0]
         print("---- 卡片正文 ----\n%s" % md)
         return 0
-    targets = notify.scene_targets(scene, a.to_me)
+    # assignee 模式：按负责人一人一条，卡片只含本人任务（不泄露他人排期）
     if notify.is_assignee(scene) and not a.to_me:
-        # 按负责人归档，一人一条
         by = notify.assignee_map(T.load_leaves())
         ok_n = 0
-        for uid, items in by.items():
-            one = push.BUILDERS[scene](today)[0] if scene == "morning" else ck
+        for uid in by:
+            one, _s, _b = push.BUILDERS[scene](today, uid)
             ok_n += notify.report(scene, [(uid, uid[:12], "user")], one)
-        print("发送：%d/%d 成功" % (ok_n, len(by)))
-    else:
-        ok_n = notify.report(scene, targets, ck)
-        print("发送：%d/%d 成功" % (ok_n, len(targets)))
+        print("发送：%d/%d 成功（按负责人分发）" % (ok_n, len(by)))
+        return 0 if ok_n == len(by) else 1
+    try:
+        targets = notify.require_targets(scene, a.to_me)
+    except SystemExit as e:
+        print("✗ %s" % e)
+        return 1
+    print("收件人：%s" % "、".join(n for _i, n, _t in targets))
+    ok_n = notify.report(scene, targets, ck)
+    print("发送：%d/%d 成功" % (ok_n, len(targets)))
+    return 0 if ok_n == len(targets) else 1
+
+
+def _push_focus(a):
+    """每日聚焦：今天到期未完成的任务，在任务评论里 @ 负责人。"""
+    today = datetime.date.today()
+    if not a.dry and not getattr(a, "force", False) and not notify.is_workday(today):
+        print("今天非工作日（%s），跳过每日聚焦" % workcal.describe(today))
+        return 0
+    n = len(focus.collect(today))
+    print("今日到期未完成 %d 项（数据源：任务 API 实时）" % n)
+    plan, ok, skip, fail = focus.run(today, a.dry, getattr(a, "test", None))
+    print("计划 %d｜成功 %d｜跳过 %d｜失败 %d" % (plan, ok, skip, fail))
+    return 0 if fail == 0 else 1
+
+
+def _push_remind(a):
+    """逾期提醒 D+1 / D+3：按工作日阈值命中，逐条私信给任务负责人。"""
+    today = datetime.date.today()
+    stage = a.stage
+    if not a.dry and not getattr(a, "force", False) and not notify.is_workday(today):
+        print("今天非工作日（%s），跳过 %s" % (workcal.describe(today), stage))
+        return 0
+    tasks = T.load_leaves()
+    d1, d3 = reminders.pick(tasks, today)
+    hits = d1 if stage == "d1" else d3
+    print("%s 命中 %d 项（逾期工作日阈值 %s）" % (stage.upper(), len(hits), "1" if stage == "d1" else "3"))
+    if not hits:
+        print("无命中任务，结束")
+        return 0
+    if a.dry:
+        for t, k in hits:
+            print("  [dry] k=%d  %s  %s" % (k, t["summary"][:40], ",".join(u[:12] for u in t["members"])))
+        print("状态未变更")
+        return 0
+    builder = push.remind_d1 if stage == "d1" else push.remind_d3
+    done = []
+    for t, k in hits:
+        ck, _n = builder(t, today, k)
+        all_ok = True
+        for uid in t["members"]:
+            d, raw = notify.send(ck, uid, "user")
+            good = L.ok(d)
+            all_ok = all_ok and good
+            print("→ %s(%s): %s" % (t["summary"][:24], uid[:12],
+                                    "OK" if good else "FAIL " + L.trim(raw, 120)))
+        if all_ok:
+            done.append((t, k))
+    reminders.mark(done, stage, today)
+    reminders.prune(tasks)
+    print("已标记 %s 已发 %d / %d 项" % (stage.upper(), len(done), len(hits)))
+    return 0 if len(done) == len(hits) else 1
+
+
+def _cal(a):
+    """打印法定工作日判定与逾期工作日数，用于人工核对。"""
+    print("已收录年份：%s" % workcal.covered_years())
+    for s in a.dates:
+        d = datetime.date.fromisoformat(s)
+        print("%s 工作日=%-5s 上一工作日=%s 本周最后运行日=%s"
+              % (workcal.describe(d), workcal.is_workday(d),
+                 workcal.prev_workday(d), workcal.last_run_workday_of_week(d)))
+    if a.due:
+        due = datetime.date.fromisoformat(a.due)
+        today = datetime.date.fromisoformat(a.today) if a.today else datetime.date.today()
+        print("逾期工作日数（due=%s → today=%s）= %d"
+              % (due, today, workcal.overdue_workdays(due, today)))
     return 0
 
 
@@ -140,7 +220,29 @@ def build_parser():
 
     g = sub.add_parser("push", help="推送卡片").add_subparsers(dest="cmd")
     for scene in ("daily", "weekly", "morning"):
-        p = g.add_parser(scene); p.add_argument("--dry", action="store_true"); p.add_argument("--to-me", action="store_true"); p.set_defaults(func=_push, scene=scene)
+        p = g.add_parser(scene, help="%s 卡片" % scene)
+        p.add_argument("--dry", action="store_true")
+        p.add_argument("--to-me", action="store_true", help="只发给自己，用于预览")
+        p.add_argument("--force", action="store_true", help="非工作日也发（人工补发用）")
+        p.set_defaults(func=_push, scene=scene)
+
+    p = g.add_parser("focus", help="每日聚焦：任务评论 @ 负责人")
+    p.add_argument("--dry", action="store_true")
+    p.add_argument("--test", type=int, default=None, help="只催第 N 条，调试用")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=_push_focus)
+
+    p = g.add_parser("remind", help="逾期私信提醒 D+1 / D+3")
+    p.add_argument("--stage", choices=("d1", "d3"), default="d1")
+    p.add_argument("--dry", action="store_true")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=_push_remind)
+
+    p = sub.add_parser("cal", help="法定工作日核对")
+    p.add_argument("dates", nargs="*", default=[], help="要核对的日期 YYYY-MM-DD")
+    p.add_argument("--due", default="", help="逾期起始日")
+    p.add_argument("--today", default="", help="对比日期，默认今天")
+    p.set_defaults(func=_cal)
 
     p = sub.add_parser("panel", help="收件人配置面板"); p.add_argument("--port", type=int, default=8765); p.set_defaults(func=_panel)
     return ap
@@ -152,7 +254,13 @@ def main():
     if not hasattr(a, "func"):
         ap.print_help()
         return 0
-    return a.func(a) or 0
+    try:
+        return a.func(a) or 0
+    except RuntimeError as e:
+        # 最常见的是 lark-cli 路径没配好，给出可操作的提示而不是裸 traceback
+        print("✗ %s" % e)
+        print("  先跑 `fta doctor` 检查环境，或确认 config/settings.yaml 的 feishu.cli")
+        return 1
 
 
 if __name__ == "__main__":

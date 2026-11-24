@@ -34,5 +34,12 @@
     "schedule": "工作日 09:00",
     "mode": "assignee",
     "targets": []
+  },
+  "focus": {
+    "name": "每日聚焦·任务评论@负责人",
+    "schedule": "工作日 18:00",
+    "_说明": "本场景固定 @ 任务负责人，不读 targets。保留此项仅为在配置面板上可见。",
+    "mode": "assignee",
+    "targets": []
   }
 }

@@ -57,7 +57,8 @@ project:
 
 # 推送时间与工作时段
 schedule:
-  workdays: [1, 2, 3, 4, 5]     # 周一=1 ... 周五=5
+  workdays: [1, 2, 3, 4, 5]     # 周一=1 ... 周五=5（仅作参考，实际判定见 workcal）
+  skip_holidays: true           # true=按法定工作日跑（周末+节假日跳过, 补班日算工作日）
   morning: "09:00"
   evening: "18:30"
 

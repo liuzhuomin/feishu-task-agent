@@ -4,6 +4,7 @@ import datetime
 
 import config
 import lark_client as L
+import workcal
 
 _CACHE = {"at": None, "data": None}
 CACHE_TTL = 60
@@ -63,10 +64,14 @@ def load_leaves(version_prefixes=None, force=False):
 
 
 def overdue_days(t, today=None):
+    """逾期「工作日」数。完成或未逾期返回 None。
+
+    按工作日而非自然日：周五到期、周一查看 = 1，不是 3。
+    """
     today = today or datetime.date.today()
     if t["done"] or not t["due"]:
         return None
-    d = (today - t["due"]).days
+    d = workcal.overdue_workdays(t["due"], today)
     return d if d > 0 else None
 
 
