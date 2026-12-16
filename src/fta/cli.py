@@ -10,12 +10,15 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import cards  # noqa: E402
+import change  # noqa: E402
 import classify  # noqa: E402
 import config  # noqa: E402
+import decide  # noqa: E402
 import focus  # noqa: E402
 import lark_client as L  # noqa: E402
 import miniyaml  # noqa: E402
 import notify  # noqa: E402
+import orchestrate  # noqa: E402
 import planner  # noqa: E402
 import prd  # noqa: E402
 import push  # noqa: E402
@@ -32,8 +35,9 @@ def _doctor(_a):
         return 1
     print("✓ 配置已加载")
     print("  lark-cli:", s["feishu"]["cli"])
-    d, raw = L.cli(["auth", "status"])
-    print("  认证:", "OK" if L.ok(d) else "失败 " + L.trim(raw, 120))
+    d, raw = L.auth_status()
+    ok_auth = bool(d and (d.get("appId") or d.get("identities")))
+    print("  认证:", "OK" if ok_auth else "失败 " + L.trim(raw, 120) + "（先跑 lark-cli auth login）")
     r = config.load_recipients()
     print("  收件人场景:", len([k for k in r if not k.startswith("_")]))
     if not r:
@@ -201,11 +205,77 @@ def _panel(a):
     serve(a.port)
 
 
+# ---------------------------------------------------------------- 一键编排
+def _run(a):
+    s = config.load_settings() or {}
+    proj = s.get("project", {})
+    ver = a.version or proj.get("version", "")
+    if not ver:
+        print("✗ 缺少版本号：--version 或 settings.yaml 的 project.version")
+        return 1
+    orchestrate.run(a.prd, a.roles, a.deadline, ver, a.title, dry=a.dry, out=a.out)
+    return 0
+
+
+# ---------------------------------------------------------------- 临时需求 / 改排期
+def _change(a):
+    cmd = a.cmd
+    if cmd == "add":
+        change.add_task(a.module, a.title, a.owner, a.start, a.due,
+                        a.summary, a.desc, a.priority, a.followers or ["马文丰"], dry=a.dry)
+    elif cmd == "move":
+        change.reschedule(a.task, a.start, a.due, dry=a.dry)
+    elif cmd == "cancel":
+        change.cancel_task(a.task, a.reason, dry=a.dry)
+    return 0
+
+
+# ---------------------------------------------------------------- 优化建议投票
+def _vote(a):
+    cmd = a.cmd
+    if cmd == "publish":
+        sids = [x.strip() for x in a.sids.split(",") if x.strip()]
+        decide.publish(sids, a.hours, dry=a.dry)
+    elif cmd == "watch":
+        decide.watch()
+    elif cmd == "tally":
+        if a.sid:
+            r = decide.tally(a.sid)
+            print("%s：采纳 %d / 拒绝 %d，阈值 %d/%d%s" %
+                  (a.sid, r["yes"], r["no"], r["threshold"], r["denom"],
+                   " ✅已过半" if (r["yes_passed"] or r["no_passed"]) else ""))
+        else:
+            sug = decide.load_suggestions()
+            for sid in sug:
+                if sid.startswith("_"):
+                    continue
+                r = decide.tally(sid)
+                print("%s：采纳 %d / 拒绝 %d，阈值 %d/%d" %
+                      (sid, r["yes"], r["no"], r["threshold"], r["denom"]))
+    elif cmd == "settle":
+        n = decide._settle_once()
+        print("已结算 %d 场" % n)
+    elif cmd == "reset":
+        decide.reset(a.sid)
+        print("已清空 %s 的投票状态" % (a.sid or "全部"))
+    return 0
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog="fta", description="feishu-task-agent 飞书项目编排智能体")
     sub = ap.add_subparsers(dest="group")
 
     sub.add_parser("doctor", help="检查环境与配置").set_defaults(func=_doctor)
+
+    p = sub.add_parser("run", help="一键编排：人员职责 + PRD + 终期 → 迭代任务")
+    p.add_argument("--prd", required=True, help="PRD 来源：飞书文档链接或本地 md 路径")
+    p.add_argument("--roles", required=True, help="人员职责 JSON（见 config/roles.example.json）")
+    p.add_argument("--deadline", required=True, help="终期 YYYY-MM-DD")
+    p.add_argument("--version", default="", help="版本号，默认取 settings.project.version")
+    p.add_argument("--title", default="", help="迭代标题（可选）")
+    p.add_argument("--out", default="work/plan_generated.json", help="计划输出路径")
+    p.add_argument("--dry", action="store_true", help="只生成草案，不落库")
+    p.set_defaults(func=_run)
 
     g = sub.add_parser("doc", help="需求文档解析").add_subparsers(dest="cmd")
     p = g.add_parser("index"); p.add_argument("--source", required=True); p.add_argument("--out", default=""); p.add_argument("--find", default=""); p.set_defaults(func=_doc_index)
@@ -245,6 +315,49 @@ def build_parser():
     p.set_defaults(func=_cal)
 
     p = sub.add_parser("panel", help="收件人配置面板"); p.add_argument("--port", type=int, default=8765); p.set_defaults(func=_panel)
+
+    g = sub.add_parser("change", help="临时需求 / 改排期").add_subparsers(dest="cmd")
+    p = g.add_parser("add", help="临时插入一条需求")
+    p.add_argument("--module", required=True, help="承载的版本模块标题（可含编号前缀）")
+    p.add_argument("--title", required=True, help="需求标题")
+    p.add_argument("--owner", required=True, help="负责人姓名（须在 settings.project.users）")
+    p.add_argument("--start", required=True, help="开始日 YYYY-MM-DD")
+    p.add_argument("--due", required=True, help="截止日 YYYY-MM-DD")
+    p.add_argument("--summary", default="", help="任务完整标题，默认取 title")
+    p.add_argument("--desc", default="", help="任务说明")
+    p.add_argument("--priority", default="", help="优先级选项（默认取配置）")
+    p.add_argument("--followers", default="", help="关注人姓名，逗号分隔（默认马文丰）")
+    p.add_argument("--dry", action="store_true")
+    p.set_defaults(func=_change, cmd="add")
+    p = g.add_parser("move", help="改任务起止日期")
+    p.add_argument("--task", required=True, help="任务标题（精确或包含匹配）")
+    p.add_argument("--start", default="", help="新开始日 YYYY-MM-DD")
+    p.add_argument("--due", default="", help="新截止日 YYYY-MM-DD")
+    p.add_argument("--dry", action="store_true")
+    p.set_defaults(func=_change, cmd="move")
+    p = g.add_parser("cancel", help="取消任务（完成置灰 + 评论原因）")
+    p.add_argument("--task", required=True, help="任务标题（精确或包含匹配）")
+    p.add_argument("--reason", default="", help="取消原因")
+    p.add_argument("--dry", action="store_true")
+    p.set_defaults(func=_change, cmd="cancel")
+
+    g = sub.add_parser("vote", help="优化建议投票：发布 / 监听 / 计票 / 结算").add_subparsers(dest="cmd")
+    p = g.add_parser("publish", help="发布投票卡片")
+    p.add_argument("--sids", required=True, help="建议编号，逗号分隔，如 S01,S02")
+    p.add_argument("--hours", type=int, default=24, help="投票时限小时，默认 24")
+    p.add_argument("--dry", action="store_true")
+    p.set_defaults(func=_vote, cmd="publish")
+    p = g.add_parser("watch", help="长连接监听投票事件并自动流转")
+    p.set_defaults(func=_vote, cmd="watch")
+    p = g.add_parser("tally", help="查看当前计票")
+    p.add_argument("--sid", default="", help="单条建议编号；留空列出全部")
+    p.set_defaults(func=_vote, cmd="tally")
+    p = g.add_parser("settle", help="立即结算已到期场次")
+    p.set_defaults(func=_vote, cmd="settle")
+    p = g.add_parser("reset", help="清空投票状态（测试用）")
+    p.add_argument("--sid", default="", help="单条建议编号；留空清空全部")
+    p.set_defaults(func=_vote, cmd="reset")
+
     return ap
 
 

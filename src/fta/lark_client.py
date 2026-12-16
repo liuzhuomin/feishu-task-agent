@@ -145,6 +145,21 @@ def custom_fields(tasklist_guid):
     return out
 
 
+
+def auth_status():
+    """新版 lark-cli 的 auth status 不接受 --as / --format，单独调用。"""
+    import subprocess, json
+    p = subprocess.run([cli_path(), "auth", "status"], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", env=ENV)
+    out = (p.stdout or "") + (p.stderr or "")
+    i = out.find("{")
+    if i < 0:
+        return None, out
+    try:
+        return json.loads(out[i:]), out
+    except Exception:
+        return None, out
+
 def field_payload(fields, wanted):
     arr = []
     for name, val in (wanted or {}).items():
@@ -242,6 +257,120 @@ def set_reminder(task_guid, minutes=60):
 def clear_reminders(task_guid):
     d, raw = cli(["task", "+reminder", "--task-id", task_guid, "--clear"])
     return ok(d), raw
+
+
+# ---------------------------------------------------------------- 层级 / 依赖 / 流转
+def add_to_tasklist(task_guid, tasklist_guid, section_guid=None):
+    """把任务临时加回清单（清单级自定义字段只有在清单内才可写）。"""
+    data = {"tasklist_guid": tasklist_guid}
+    if section_guid:
+        data["section_guid"] = section_guid
+    d, raw = api("POST", "/open-apis/task/v2/tasks/%s/add_tasklist" % task_guid, data=data)
+    return ok(d), raw
+
+
+def set_ancestor(task_guid, parent_guid=None):
+    """设置父任务；parent_guid 为空表示清空父级。"""
+    d, raw = cli(["task", "+set-ancestor", "--task-id", task_guid,
+                  "--ancestor-id", parent_guid or ""])
+    return ok(d), raw
+
+
+def comment(task_guid, content):
+    d, raw = cli(["task", "+comment", "--task-id", task_guid, "--content", content])
+    return ok(d), raw
+
+
+def complete(task_guid):
+    d, raw = cli(["task", "+complete", "--task-id", task_guid])
+    return ok(d), raw
+
+
+def add_dependencies(task_guid, prev_guids):
+    """把若干任务设为本任务的前置（飞书自动镜像后置）。"""
+    deps = [{"task_guid": g, "type": "prev"} for g in (prev_guids or []) if g]
+    if not deps:
+        return True, ""
+    d, raw = api("POST", "/open-apis/task/v2/tasks/%s/add_dependencies" % task_guid,
+                 data={"dependencies": deps})
+    return ok(d), raw
+
+
+def remove_dependencies(task_guid, prev_guids):
+    deps = [{"task_guid": g, "type": "prev"} for g in (prev_guids or []) if g]
+    if not deps:
+        return True, ""
+    d, raw = api("POST", "/open-apis/task/v2/tasks/%s/remove_dependencies" % task_guid,
+                 data={"dependencies": deps})
+    return ok(d), raw
+
+
+def add_member(task_guid, open_id, role="assignee"):
+    d, raw = api("POST", "/open-apis/task/v2/tasks/%s/add_members" % task_guid,
+                 data={"members": [{"id": open_id, "role": role, "type": "user"}]})
+    return ok(d), raw
+
+
+def remove_member(task_guid, open_id, role="assignee"):
+    d, raw = api("POST", "/open-apis/task/v2/tasks/%s/remove_members" % task_guid,
+                 data={"members": [{"id": open_id, "role": role, "type": "user"}]})
+    return ok(d), raw
+
+
+def find_task(summary, tasklist_guid=None):
+    """按标题精确/包含匹配找任务：先顶层，再逐层子树。返回第一个命中。"""
+    tl = tasklist_guid or find_tasklist()[0]
+
+    def walk(items, depth=0):
+        for t in items or []:
+            s = (t.get("summary") or "").strip()
+            if s == summary or (summary and summary in s):
+                return t
+            if depth < 4:
+                hit = walk(subtasks(t.get("guid")), depth + 1)
+                if hit:
+                    return hit
+        return None
+
+    return walk(list_tasks(tl))
+
+
+def custom_fields_of(task_guid, tasklist_guid, section_guid=None):
+    """读任务自定义字段：子任务摘出清单后 GET 不返回，需临时加回再读再摘出。
+
+    返回 {字段名: 单选值字符串 / 多选值列表}，读不到返回 {}。
+    """
+    added = False
+    if not get(task_guid) or not (get(task_guid) or {}).get("custom_fields"):
+        d, _ = add_to_tasklist(task_guid, tasklist_guid, section_guid)
+        added = ok(d)
+    t = get(task_guid) or {}
+    settings = custom_fields(tasklist_guid)
+    id2name = {}
+    for fname, f in settings.items():
+        id2name[f["guid"]] = fname
+        for opt_name, opt_guid in (f.get("options") or {}).items():
+            id2name[opt_guid] = opt_name
+    out = {}
+    for x in t.get("custom_fields") or []:
+        name = id2name.get(x.get("guid"), x.get("guid"))
+        if x.get("single_select_value"):
+            out[name] = id2name.get(x["single_select_value"], x["single_select_value"])
+        elif x.get("multi_select_value"):
+            out[name] = [id2name.get(v, v) for v in x["multi_select_value"]]
+    if added:
+        remove_from_tasklist(task_guid, tasklist_guid)
+    return out
+
+
+def write_custom_fields(task_guid, tasklist_guid, section_guid, wanted):
+    """临时加回清单 → 写字段 → 摘出清单；层级不变、字段值保留。"""
+    d, raw = add_to_tasklist(task_guid, tasklist_guid, section_guid)
+    if not ok(d):
+        return False, raw
+    ok_patch, raw = patch(task_guid, {"custom_fields": wanted}, ["custom_fields"])
+    remove_from_tasklist(task_guid, tasklist_guid)
+    return ok_patch, raw
 
 
 def sleep(t=0.15):

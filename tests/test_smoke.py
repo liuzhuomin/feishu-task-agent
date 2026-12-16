@@ -232,5 +232,82 @@ class TestPrd(unittest.TestCase):
         self.assertGreater(len(plan["modules"]), 0)
 
 
+class TestDecide(unittest.TestCase):
+    """投票计票：过半判定用「已投票人数过半」，重复票幂等。"""
+
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp()
+        self._old = config.WORK_DIR
+        config.WORK_DIR = self._tmp
+        import decide
+        self.decide = decide
+        decide.init_db()
+
+    def tearDown(self):
+        config.WORK_DIR = self._old
+
+    def _vote(self, sid, who, v):
+        def op(con):
+            con.execute("""INSERT INTO votes(sid,open_id,vote,updated_at) VALUES (?,?,?,?)
+                           ON CONFLICT(sid,open_id) DO UPDATE SET vote=excluded.vote""",
+                        (sid, who, v, 0))
+            con.commit()
+        self.decide._db(op)
+
+    def test_majority_by_voted(self):
+        for who in ("a", "b", "c"):
+            self._vote("S01", who, "yes")
+        r = self.decide.tally("S01", voted_mode=True)
+        self.assertEqual(r["yes"], 3)
+        self.assertEqual(r["threshold"], 2)   # 3 人投，过半线 2
+        self.assertTrue(r["yes_passed"])
+
+    def test_duplicate_vote_idempotent(self):
+        self._vote("S02", "a", "yes")
+        self._vote("S02", "a", "no")   # 改票仍是一票
+        r = self.decide.tally("S02", voted_mode=True)
+        self.assertEqual(r["denom"], 1)
+        self.assertEqual(r["no"], 1)
+
+    def test_no_majority_tie(self):
+        self._vote("S03", "a", "yes")
+        self._vote("S03", "b", "no")
+        r = self.decide.tally("S03", voted_mode=True)
+        self.assertFalse(r["yes_passed"])
+        self.assertFalse(r["no_passed"])
+
+    def test_mark_once(self):
+        self.assertTrue(self.decide.mark_once("S04", "finalized_yes"))
+        self.assertFalse(self.decide.mark_once("S04", "finalized_yes"))
+        self.assertTrue(self.decide.has_mark("S04", "finalized_yes"))
+
+
+class TestChange(unittest.TestCase):
+    """临时变更：全天任务时间戳按 UTC 零点，审计日志落 work/。"""
+
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp()
+        self._old = config.WORK_DIR
+        config.WORK_DIR = self._tmp
+        import change
+        self.change = change
+
+    def tearDown(self):
+        config.WORK_DIR = self._old
+
+    def test_all_day_timestamp(self):
+        ts = self.change._ts("2026-12-20")
+        d = datetime.datetime.fromtimestamp(int(ts) / 1000, datetime.timezone.utc)
+        self.assertEqual(d.date(), D(2026, 12, 20))
+        self.assertEqual(d.hour, 0)
+
+    def test_audit_log(self):
+        self.change._append_log({"op": "move", "summary": "x"})
+        p = os.path.join(self._tmp, "changes.jsonl")
+        self.assertTrue(os.path.exists(p))
+        with open(p, encoding="utf-8") as f:
+            self.assertIn("move", f.read())
+
+
 if __name__ == "__main__":
     unittest.main()

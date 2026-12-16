@@ -1,0 +1,11 @@
+{
+  "_说明": "优化建议清单：sid → 标题/描述/发起人 open_id/关联任务 guid/功能模块/优先级。投票用；open_id 与任务 guid 由使用者填写，示例均为占位符。",
+  "S01": {
+    "title": "示例建议标题",
+    "desc": "**问题**：描述现状问题。\n**建议**：描述期望改法。",
+    "proposer": "ou_PROPOSER_ID_HERE",
+    "guid": "TASK_GUID_HERE",
+    "module": "示例模块",
+    "priority": "P1"
+  }
+}

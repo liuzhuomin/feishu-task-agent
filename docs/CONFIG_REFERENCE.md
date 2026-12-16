@@ -99,3 +99,47 @@ modules:
 - 一个任务一个负责人、一个截止日；跨端/跨领域拆成多条。
 - `prd` 写章节面包屑，脚本解析成「文档链接#块ID」直达链接；解析不到退回文档首页。
 - 负责人必须在 `project.users` 或 `settings.project.users` 里有 open_id，否则跳过指派并提示。
+
+## config/roles.json（一键编排的人员职责表）
+
+`fta run` 的输入之一。姓名 → 职责/领域，open_id 从 `settings.project.users` 读取，不在本文件重复。
+
+```json
+{
+  "负责人A": {"role": "产品", "lanes": ["产品与验收"]},
+  "负责人B": {"role": "后端", "lanes": ["地图后端", "业务后端"]}
+}
+```
+
+- `role` 只用于兜底推导 `lanes`（产品/UI/设计/后端/前端/算法/测试）；给了 `lanes` 就以 `lanes` 为准。
+- `lanes` 决定该人承担的任务领域，一人可多线；`fta run` 按领域把 PRD 章节映射成任务并指派。
+- 任何人缺 open_id 直接报错索取，不臆造。模板见 `config/roles.example.json`。
+
+## config/suggestions.json（优化建议投票清单）
+
+`fta vote` 的输入。sid → 建议内容：
+
+```json
+{
+  "S01": {
+    "title": "标题", "desc": "问题与建议（支持飞书 md）",
+    "proposer": "ou_发起人", "guid": "关联任务guid",
+    "module": "功能模块", "priority": "P1"
+  }
+}
+```
+
+模板见 `config/suggestions.example.json`。
+
+## settings.yaml 的 vote 段
+
+| 路径 | 说明 |
+|---|---|
+| `vote.chat_id` | 评审群 chat_id，机器人须在群内 |
+| `vote.identity` | 发卡片身份 `bot`/`user` |
+| `vote.tasklist_guid` | 建议任务所在清单 guid（写进度字段需要） |
+| `vote.progress_field` | 过半后写入的进度字段名（如「进度」） |
+| `vote.pm_open_id` | 采纳后指派的产品经理 open_id |
+| `vote.pools.accept_parent` / `reject_parent` | 采纳/拒绝后任务挂靠的父任务 guid（移出清单，只留 parent） |
+
+投票状态存 `work/votes.db`（SQLite）：`votes` 实名票、`events` 事件幂等、`marks` 一次性流转标记、`sessions` 投票场次（分母快照+截止时间）。`fta vote reset` 可清空重测。

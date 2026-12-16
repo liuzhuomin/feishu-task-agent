@@ -67,3 +67,15 @@ cards:
   max_bytes: 28672             # 28KB，留 2KB 余量（飞书硬上限 30KB）
   per_group_limit: 10          # 单个分类最多列出条数
   total_lines_limit: 40        # 单卡最多列出的任务行总数
+
+# 优化建议投票（fta vote）：使用者只需填群、池子、产品经理；建议清单见 suggestions.json
+vote:
+  chat_id: "oc_REVIEW_CHAT_ID"         # 评审群 chat_id（机器人在群内）
+  identity: "bot"                      # 发卡片身份：bot / user
+  tasklist_guid: ""                    # 建议任务所在清单（写字段需用到）
+  progress_field: "进度"               # 过半后写入的进度字段名
+  pm_open_id: "ou_PM_ID_HERE"          # 采纳后指派的产品经理
+  pools:                               # 过半流转的目标父任务 guid（移出清单，只留 parent）
+    accept_parent: ""
+    reject_parent: ""
+

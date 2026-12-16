@@ -16,6 +16,9 @@
 | **每日聚焦** | 今天到期仍没推进的任务，直接在任务详情页发评论并 @ 负责人，每任务每天只催一次 | `fta push focus` |
 | **法定工作日** | 内置 2026/2027 国务院安排，逾期天数按工作日算（跳过周末与节假日、识别调休补班日） | `fta cal` |
 | **收件人配置** | 本地网页面板配置每个推送场景发给谁（个人或群），或按任务负责人动态发送 | `fta panel` |
+| **一键编排** | 只给人员职责表 + PRD 链接/原文 + 终期，按职责映射模块领域、倒排工作日、生成计划并落库 | `fta run` |
+| **建议投票** | 评审卡片群发、实名记票、过半自动采纳/拒绝并流转任务，到期按已投票人数结算 | `fta vote publish/watch/tally/settle` |
+| **临时变更** | 临时插需求、改起止日期、取消任务，留审计日志、改期重置提醒 | `fta change add/move/cancel` |
 
 ## 设计原则
 
@@ -44,16 +47,30 @@ fta doc plan --source examples/sample_prd.md --out work/plan.yaml --dry
 fta plan apply --plan work/plan.yaml --dry
 fta plan apply --plan work/plan.yaml
 
-# 5. 生成版本提醒
+# 5. 一键编排（只给人员职责 + PRD + 终期 + 版本）
+cp config/roles.example.json config/roles.json
+fta run --prd <链接或md> --roles config/roles.json --deadline 2026-12-31 --version V2.4.0 --dry
+fta plan apply --plan work/plan_generated.json   # 确认后落库
+
+# 6. 生成版本提醒
 fta remind setup --version "<你的版本号>" --minutes 60 --dry
 
-# 6. 配置收件人并预览推送
+# 7. 配置收件人并预览推送
 fta panel                       # 浏览器打开 http://127.0.0.1:8765
 fta push daily --dry
 fta push focus --dry            # 预览今天要催哪些任务
 fta push remind --stage d3 --dry
 
-# 7. 核对法定工作日与逾期天数口径
+# 8. 优化建议投票（配置 config/suggestions.json + settings.vote）
+fta vote publish --sids S01,S02 --hours 24 --dry
+fta vote watch                  # 常驻监听，过半自动流转
+fta vote tally                  # 查计票
+
+# 9. 临时需求 / 改排期
+fta change add --module <模块> --title <需求> --owner <姓名> --start 2026-12-20 --due 2026-12-25 --dry
+fta change move --task <标题> --due 2026-12-28 --dry
+
+# 10. 核对法定工作日与逾期天数口径
 fta cal 2026-10-01 2026-10-08 --due 2026-09-30 --today 2026-10-08
 ```
 
@@ -84,9 +101,12 @@ feishu-task-agent/
 │   ├── focus.py              # 每日聚焦：任务评论 @ 负责人（当天去重）
 │   ├── sync.py               # Base 同步表写入
 │   └── cli.py                # 统一命令行入口
+├── orchestrate.py            # [src/fta] 一键编排：职责+PRD+终期 → 计划 + 落库
+├── decide.py                 # [src/fta] 优化建议投票：卡片/计票/过半流转/到期结算
+├── change.py                 # [src/fta] 临时需求插入 / 改排期 / 取消（审计日志）
 ├── docs/                     # 使用文档、配置参考、踩坑记录
 ├── examples/                 # 脱敏示例（PRD / 计划 / 配置）
-└── tests/                    # 冒烟测试
+└── tests/                    # 冒烟测试（含投票/变更纯逻辑）
 ```
 
 ## 依赖
